@@ -61,6 +61,11 @@ export async function createTask(input: {
       })
       .returning();
 
+    revalidatePath("/");
+    revalidatePath("/today");
+    revalidatePath("/all-days");
+    revalidatePath("/role-wise");
+    revalidatePath("/analytics");
     revalidatePath("/", "layout");
 
     return { success: true, task: newTask };
@@ -75,6 +80,11 @@ export async function toggleTask(id: number, completed: boolean) {
     await ensureDbTables();
     await db.update(tasks).set({ completed, updatedAt: new Date() }).where(eq(tasks.id, id));
 
+    revalidatePath("/");
+    revalidatePath("/today");
+    revalidatePath("/all-days");
+    revalidatePath("/role-wise");
+    revalidatePath("/analytics");
     revalidatePath("/", "layout");
 
     return { success: true };

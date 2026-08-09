@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState, useTransition, useEffect } from "react";
 import { TaskItem } from "./task-item";
 import { AddTaskForm } from "./add-task-form";
 import { NotesSection } from "./notes-section";
@@ -48,6 +48,14 @@ export function DayCard({ day, categories, roles, isToday }: DayCardProps) {
     });
     return map;
   });
+
+  useEffect(() => {
+    const map: Record<number, boolean> = {};
+    day.tasks.forEach((t) => {
+      map[t.id] = t.completed;
+    });
+    setTaskState(map);
+  }, [day.tasks]);
 
   const handleTaskToggle = (taskId: number, newStatus: boolean) => {
     setTaskState((prev) => ({ ...prev, [taskId]: newStatus }));

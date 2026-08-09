@@ -44,6 +44,9 @@ function createDbInstance() {
       return dbInstance;
     }
   } else {
+    if (isServerless) {
+      console.warn("⚠️ [WARNING] DATABASE_URL environment variable is missing on Vercel! Falling back to ephemeral PGlite. Data will NOT persist across page reloads until DATABASE_URL is set in Vercel Project Settings.");
+    }
     // In Vercel serverless environment, current working directory is read-only.
     // Use os.tmpdir() when running on Vercel/serverless, or ./.pgdata locally.
     const pglitePath = dbUrl || (isServerless ? path.join(os.tmpdir(), ".pgdata") : path.resolve(process.cwd(), "./.pgdata"));

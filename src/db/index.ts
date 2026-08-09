@@ -57,71 +57,81 @@ function createDbInstance() {
 
 export const db = createDbInstance();
 
+let tablesInitialized = false;
 let initPromise: Promise<void> | null = null;
+
 export async function ensureDbTables() {
+  if (tablesInitialized) return;
   if (!initPromise) {
     initPromise = (async () => {
       try {
-        await db.execute(sql`
-          CREATE TABLE IF NOT EXISTS days (
-            id SERIAL PRIMARY KEY,
-            day_number INTEGER NOT NULL UNIQUE,
-            date DATE NOT NULL,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
-            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
-          );
-        `);
-
-        await db.execute(sql`
-          CREATE TABLE IF NOT EXISTS categories (
-            id SERIAL PRIMARY KEY,
-            name TEXT NOT NULL,
-            slug TEXT NOT NULL UNIQUE,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
-          );
-        `);
-
-        await db.execute(sql`
-          CREATE TABLE IF NOT EXISTS roles (
-            id SERIAL PRIMARY KEY,
-            name TEXT NOT NULL,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
-          );
-        `);
-
-        await db.execute(sql`
-          CREATE TABLE IF NOT EXISTS tasks (
-            id SERIAL PRIMARY KEY,
-            day_id INTEGER NOT NULL REFERENCES days(id) ON DELETE CASCADE,
-            category_id INTEGER NOT NULL REFERENCES categories(id),
-            role_id INTEGER REFERENCES roles(id) ON DELETE SET NULL,
-            title TEXT NOT NULL,
-            task_number INTEGER,
-            completed BOOLEAN DEFAULT FALSE NOT NULL,
-            position INTEGER DEFAULT 0 NOT NULL,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
-            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
-          );
-        `);
-
-        await db.execute(sql`
-          CREATE TABLE IF NOT EXISTS notes (
-            id SERIAL PRIMARY KEY,
-            day_id INTEGER NOT NULL REFERENCES days(id) ON DELETE CASCADE,
-            content TEXT NOT NULL,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
-            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
-          );
-        `);
-
-        // Auto-seed default data if DB is empty
-        const existingCats = await db.select().from(schema.categories).limit(1);
+        // Fast single query check if tables already exist
+        const existingCats = await db.select({ id: schema.categories.id }).from(schema.categories).limit(1);
+        tablesInitialized = true;
         if (existingCats.length === 0) {
           await autoSeed();
         }
-      } catch (err) {
-        initPromise = null;
-        console.error("Database table initialization notice:", err);
+      } catch {
+        // Tables don't exist yet - run DDL creation
+        try {
+          await db.execute(sql`
+            CREATE TABLE IF NOT EXISTS days (
+              id SERIAL PRIMARY KEY,
+              day_number INTEGER NOT NULL UNIQUE,
+              date DATE NOT NULL,
+              created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
+              updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
+            );
+          `);
+
+          await db.execute(sql`
+            CREATE TABLE IF NOT EXISTS categories (
+              id SERIAL PRIMARY KEY,
+              name TEXT NOT NULL,
+              slug TEXT NOT NULL UNIQUE,
+              created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
+            );
+          `);
+
+          await db.execute(sql`
+            CREATE TABLE IF NOT EXISTS roles (
+              id SERIAL PRIMARY KEY,
+              name TEXT NOT NULL,
+              created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
+            );
+          `);
+
+          await db.execute(sql`
+            CREATE TABLE IF NOT EXISTS tasks (
+              id SERIAL PRIMARY KEY,
+              day_id INTEGER NOT NULL REFERENCES days(id) ON DELETE CASCADE,
+              category_id INTEGER NOT NULL REFERENCES categories(id),
+              role_id INTEGER REFERENCES roles(id) ON DELETE SET NULL,
+              title TEXT NOT NULL,
+              task_number INTEGER,
+              completed BOOLEAN DEFAULT FALSE NOT NULL,
+              position INTEGER DEFAULT 0 NOT NULL,
+              created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
+              updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
+            );
+          `);
+
+          await db.execute(sql`
+            CREATE TABLE IF NOT EXISTS notes (
+              id SERIAL PRIMARY KEY,
+              day_id INTEGER NOT NULL REFERENCES days(id) ON DELETE CASCADE,
+              content TEXT NOT NULL,
+              created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
+              updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
+            );
+          `);
+
+          tablesInitialized = true;
+          await autoSeed();
+        } catch (createErr) {
+          initPromise = null;
+          console.error("Database table initialization error:", createErr);
+        }
       }
     })();
   }

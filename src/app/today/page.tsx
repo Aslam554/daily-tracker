@@ -1,4 +1,4 @@
-import { getDays, getTodayDay } from "@/actions/days";
+import { getTodayDay, getMaxDayNumber } from "@/actions/days";
 import { getCategories } from "@/actions/categories";
 import { getRoles } from "@/actions/roles";
 import { DayCard } from "@/components/tracker/day-card";
@@ -8,15 +8,14 @@ import { HeaderAddDay } from "@/components/tracker/header-add-day";
 export const dynamic = "force-dynamic";
 
 export default async function TodayPage() {
-  const [todayDay, allDays, categoriesList, rolesList] = await Promise.all([
+  const [todayDay, maxDayNum, categoriesList, rolesList] = await Promise.all([
     getTodayDay(),
-    getDays("desc"),
+    getMaxDayNumber(),
     getCategories(),
     getRoles(),
   ]);
 
   const todayStr = new Date().toISOString().split("T")[0];
-  const maxDayNum = allDays.length > 0 ? Math.max(...allDays.map((d: any) => d.dayNumber)) + 1 : 1;
 
   return (
     <div className="space-y-6">

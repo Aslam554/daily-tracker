@@ -15,44 +15,48 @@ export async function getCategories() {
 }
 
 export async function createCategory(input: { name: string }) {
-  await ensureDbTables();
-  const validation = createCategorySchema.safeParse(input);
-  if (!validation.success) {
-    return { success: false, error: validation.error.issues[0].message };
+  try {
+    await ensureDbTables();
+    const validation = createCategorySchema.safeParse(input);
+    if (!validation.success) {
+      return { success: false, error: validation.error.issues[0].message };
+    }
+
+    const name = validation.data.name.trim();
+    const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
+
+    const existing = await db.select().from(categories).where(eq(categories.slug, slug)).limit(1);
+    if (existing.length > 0) {
+      return { success: false, error: `Category '${name}' already exists.` };
+    }
+
+    const [newCat] = await db.insert(categories).values({ name, slug }).returning();
+
+    revalidatePath("/", "layout");
+
+    return { success: true, category: newCat };
+  } catch (err: any) {
+    console.error("Error creating category:", err);
+    return { success: false, error: err?.message || "Failed to create category." };
   }
-
-  const name = validation.data.name.trim();
-  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
-
-  const existing = await db.select().from(categories).where(eq(categories.slug, slug)).limit(1);
-  if (existing.length > 0) {
-    return { success: false, error: `Category '${name}' already exists.` };
-  }
-
-  const [newCat] = await db.insert(categories).values({ name, slug }).returning();
-
-  revalidatePath("/");
-  revalidatePath("/all-days");
-  revalidatePath("/today");
-  revalidatePath("/settings");
-
-  return { success: true, category: newCat };
 }
 
 export async function deleteCategory(id: number) {
-  await ensureDbTables();
-  // Check if any tasks use this category
-  const taskCount = await db.select().from(tasks).where(eq(tasks.categoryId, id)).limit(1);
-  if (taskCount.length > 0) {
-    return { success: false, error: "Cannot delete category assigned to existing tasks." };
+  try {
+    await ensureDbTables();
+    // Check if any tasks use this category
+    const taskCount = await db.select().from(tasks).where(eq(tasks.categoryId, id)).limit(1);
+    if (taskCount.length > 0) {
+      return { success: false, error: "Cannot delete category assigned to existing tasks." };
+    }
+
+    await db.delete(categories).where(eq(categories.id, id));
+
+    revalidatePath("/", "layout");
+
+    return { success: true };
+  } catch (err: any) {
+    console.error("Error deleting category:", err);
+    return { success: false, error: err?.message || "Failed to delete category." };
   }
-
-  await db.delete(categories).where(eq(categories.id, id));
-
-  revalidatePath("/");
-  revalidatePath("/all-days");
-  revalidatePath("/today");
-  revalidatePath("/settings");
-
-  return { success: true };
 }

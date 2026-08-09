@@ -108,36 +108,37 @@ export async function searchTasks(query: string) {
 
   const cleanQuery = `%${query.trim().toLowerCase()}%`;
 
-  const rawMatchingTasks = await db
-    .select({
-      id: tasks.id,
-      title: tasks.title,
-      taskNumber: tasks.taskNumber,
-      completed: tasks.completed,
-      dayNumber: days.dayNumber,
-      categoryName: categories.name,
-    })
-    .from(tasks)
-    .innerJoin(days, eq(tasks.dayId, days.id))
-    .innerJoin(categories, eq(tasks.categoryId, categories.id))
-    .where(
-      or(
-        sql`LOWER(${tasks.title}) LIKE ${cleanQuery}`,
-        sql`CAST(${tasks.taskNumber} AS TEXT) LIKE ${cleanQuery}`
+  const [rawMatchingTasks, rawMatchingNotes] = await Promise.all([
+    db
+      .select({
+        id: tasks.id,
+        title: tasks.title,
+        taskNumber: tasks.taskNumber,
+        completed: tasks.completed,
+        dayNumber: days.dayNumber,
+        categoryName: categories.name,
+      })
+      .from(tasks)
+      .innerJoin(days, eq(tasks.dayId, days.id))
+      .innerJoin(categories, eq(tasks.categoryId, categories.id))
+      .where(
+        or(
+          sql`LOWER(${tasks.title}) LIKE ${cleanQuery}`,
+          sql`CAST(${tasks.taskNumber} AS TEXT) LIKE ${cleanQuery}`
+        )
       )
-    )
-    .limit(20);
-
-  const rawMatchingNotes = await db
-    .select({
-      id: notes.id,
-      content: notes.content,
-      dayNumber: days.dayNumber,
-    })
-    .from(notes)
-    .innerJoin(days, eq(notes.dayId, days.id))
-    .where(sql`LOWER(${notes.content}) LIKE ${cleanQuery}`)
-    .limit(10);
+      .limit(20),
+    db
+      .select({
+        id: notes.id,
+        content: notes.content,
+        dayNumber: days.dayNumber,
+      })
+      .from(notes)
+      .innerJoin(days, eq(notes.dayId, days.id))
+      .where(sql`LOWER(${notes.content}) LIKE ${cleanQuery}`)
+      .limit(10),
+  ]);
 
   return {
     tasks: rawMatchingTasks.map((t: any) => ({

@@ -10,26 +10,27 @@ export async function getDays(sortOrder: "desc" | "asc" = "desc") {
   await ensureDbTables();
   const orderBy = sortOrder === "desc" ? desc(days.dayNumber) : asc(days.dayNumber);
 
-  const rawDays = await db.select().from(days).orderBy(orderBy);
-  const rawTasks = await db
-    .select({
-      id: tasks.id,
-      dayId: tasks.dayId,
-      categoryId: tasks.categoryId,
-      roleId: tasks.roleId,
-      title: tasks.title,
-      taskNumber: tasks.taskNumber,
-      completed: tasks.completed,
-      position: tasks.position,
-      categoryName: categories.name,
-      roleName: roles.name,
-    })
-    .from(tasks)
-    .leftJoin(categories, eq(tasks.categoryId, categories.id))
-    .leftJoin(roles, eq(tasks.roleId, roles.id))
-    .orderBy(asc(tasks.position), asc(tasks.id));
-
-  const rawNotes = await db.select().from(notes).orderBy(asc(notes.id));
+  const [rawDays, rawTasks, rawNotes] = await Promise.all([
+    db.select().from(days).orderBy(orderBy),
+    db
+      .select({
+        id: tasks.id,
+        dayId: tasks.dayId,
+        categoryId: tasks.categoryId,
+        roleId: tasks.roleId,
+        title: tasks.title,
+        taskNumber: tasks.taskNumber,
+        completed: tasks.completed,
+        position: tasks.position,
+        categoryName: categories.name,
+        roleName: roles.name,
+      })
+      .from(tasks)
+      .leftJoin(categories, eq(tasks.categoryId, categories.id))
+      .leftJoin(roles, eq(tasks.roleId, roles.id))
+      .orderBy(asc(tasks.position), asc(tasks.id)),
+    db.select().from(notes).orderBy(asc(notes.id)),
+  ]);
 
   return rawDays.map((day: any) => ({
     ...day,
@@ -54,11 +55,54 @@ export async function getDays(sortOrder: "desc" | "asc" = "desc") {
 export async function getTodayDay() {
   await ensureDbTables();
   const todayStr = new Date().toISOString().split("T")[0];
-  
-  const allDays = await getDays("desc");
-  const todayDay = allDays.find((d: any) => d.date === todayStr);
 
-  return todayDay || null;
+  const [todayRecord] = await db.select().from(days).where(eq(days.date, todayStr)).limit(1);
+  if (!todayRecord) return null;
+
+  const [rawTasks, rawNotes] = await Promise.all([
+    db
+      .select({
+        id: tasks.id,
+        dayId: tasks.dayId,
+        categoryId: tasks.categoryId,
+        roleId: tasks.roleId,
+        title: tasks.title,
+        taskNumber: tasks.taskNumber,
+        completed: tasks.completed,
+        position: tasks.position,
+        categoryName: categories.name,
+        roleName: roles.name,
+      })
+      .from(tasks)
+      .leftJoin(categories, eq(tasks.categoryId, categories.id))
+      .leftJoin(roles, eq(tasks.roleId, roles.id))
+      .where(eq(tasks.dayId, todayRecord.id))
+      .orderBy(asc(tasks.position), asc(tasks.id)),
+    db.select().from(notes).where(eq(notes.dayId, todayRecord.id)).orderBy(asc(notes.id)),
+  ]);
+
+  return {
+    ...todayRecord,
+    tasks: rawTasks.map((t: any) => ({
+      id: t.id,
+      dayId: t.dayId,
+      categoryId: t.categoryId,
+      roleId: t.roleId,
+      title: t.title,
+      taskNumber: t.taskNumber,
+      completed: t.completed,
+      position: t.position,
+      category: t.categoryName ? { id: t.categoryId, name: t.categoryName } : null,
+      role: t.roleName ? { id: t.roleId, name: t.roleName } : null,
+    })),
+    notes: rawNotes,
+  };
+}
+
+export async function getMaxDayNumber() {
+  await ensureDbTables();
+  const [maxRecord] = await db.select({ dayNumber: days.dayNumber }).from(days).orderBy(desc(days.dayNumber)).limit(1);
+  return maxRecord ? maxRecord.dayNumber + 1 : 1;
 }
 
 export async function createDay(input: { dayNumber: number; date: string }) {
@@ -81,10 +125,7 @@ export async function createDay(input: { dayNumber: number; date: string }) {
       date,
     }).returning();
 
-    revalidatePath("/");
-    revalidatePath("/all-days");
-    revalidatePath("/today");
-    revalidatePath("/analytics");
+    revalidatePath("/", "layout");
 
     return { success: true, day: newDay };
   } catch (err: any) {
@@ -104,18 +145,15 @@ export async function getOrCreateTodayDay() {
       return { success: true, day: existing[0] };
     }
 
-    const all = await db.select({ dayNumber: days.dayNumber }).from(days);
-    const maxDayNumber = all.reduce((max: number, d: { dayNumber: number }) => Math.max(max, d.dayNumber), 0);
-    const nextDayNumber = maxDayNumber > 0 ? maxDayNumber + 1 : 1;
+    const [maxRecord] = await db.select({ dayNumber: days.dayNumber }).from(days).orderBy(desc(days.dayNumber)).limit(1);
+    const nextDayNumber = maxRecord ? maxRecord.dayNumber + 1 : 1;
 
     const [newDay] = await db.insert(days).values({
       dayNumber: nextDayNumber,
       date: todayStr,
     }).returning();
 
-    revalidatePath("/");
-    revalidatePath("/today");
-    revalidatePath("/all-days");
+    revalidatePath("/", "layout");
 
     return { success: true, day: newDay };
   } catch (err: any) {
@@ -129,10 +167,7 @@ export async function deleteDay(id: number) {
     await ensureDbTables();
     await db.delete(days).where(eq(days.id, id));
 
-    revalidatePath("/");
-    revalidatePath("/all-days");
-    revalidatePath("/today");
-    revalidatePath("/analytics");
+    revalidatePath("/", "layout");
 
     return { success: true };
   } catch (err: any) {
@@ -158,9 +193,7 @@ export async function updateDay(input: { id: number; dayNumber: number; date: st
 
     await db.update(days).set({ dayNumber, date, updatedAt: new Date() }).where(eq(days.id, id));
 
-    revalidatePath("/");
-    revalidatePath("/all-days");
-    revalidatePath("/today");
+    revalidatePath("/", "layout");
 
     return { success: true };
   } catch (err: any) {

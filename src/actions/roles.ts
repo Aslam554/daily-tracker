@@ -15,28 +15,36 @@ export async function getRoles() {
 }
 
 export async function createRole(input: { name: string }) {
-  await ensureDbTables();
-  const validation = createRoleSchema.safeParse(input);
-  if (!validation.success) {
-    return { success: false, error: validation.error.issues[0].message };
+  try {
+    await ensureDbTables();
+    const validation = createRoleSchema.safeParse(input);
+    if (!validation.success) {
+      return { success: false, error: validation.error.issues[0].message };
+    }
+
+    const name = validation.data.name.trim();
+
+    const [newRole] = await db.insert(roles).values({ name }).returning();
+
+    revalidatePath("/", "layout");
+
+    return { success: true, role: newRole };
+  } catch (err: any) {
+    console.error("Error creating role:", err);
+    return { success: false, error: err?.message || "Failed to create role." };
   }
-
-  const name = validation.data.name.trim();
-
-  const [newRole] = await db.insert(roles).values({ name }).returning();
-
-  revalidatePath("/role-wise");
-  revalidatePath("/settings");
-
-  return { success: true, role: newRole };
 }
 
 export async function deleteRole(id: number) {
-  await ensureDbTables();
-  await db.delete(roles).where(eq(roles.id, id));
+  try {
+    await ensureDbTables();
+    await db.delete(roles).where(eq(roles.id, id));
 
-  revalidatePath("/role-wise");
-  revalidatePath("/settings");
+    revalidatePath("/", "layout");
 
-  return { success: true };
+    return { success: true };
+  } catch (err: any) {
+    console.error("Error deleting role:", err);
+    return { success: false, error: err?.message || "Failed to delete role." };
+  }
 }

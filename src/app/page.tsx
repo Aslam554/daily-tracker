@@ -10,12 +10,14 @@ import { Trophy, CheckCircle2, ListTodo, Flame, Percent } from "lucide-react";
 export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
-  const [todayDay, allDays, categoriesList, rolesList] = await Promise.all([
-    getTodayDay(),
+  const [allDays, categoriesList, rolesList] = await Promise.all([
     getDays("desc"),
     getCategories(),
     getRoles(),
   ]);
+
+  const todayStr = new Date().toISOString().split("T")[0];
+  const todayDay = allDays.find((d: any) => d.date === todayStr) || null;
 
   const { currentStreak, bestStreak } = calculateStreaks(allDays);
 
@@ -27,7 +29,6 @@ export default async function HomePage() {
   const overallProgress =
     totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0;
 
-  const todayStr = new Date().toISOString().split("T")[0];
   const maxDayNum = allDays.length > 0 ? Math.max(...allDays.map((d: any) => d.dayNumber)) + 1 : 1;
 
   return (

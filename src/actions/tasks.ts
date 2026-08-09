@@ -22,6 +22,21 @@ export async function createTask(input: {
 
     const data = validation.data;
 
+    // Verify category exists or fallback to first category
+    let validCategoryId = data.categoryId;
+    const catCheck = await db
+      .select({ id: categories.id })
+      .from(categories)
+      .where(eq(categories.id, data.categoryId))
+      .limit(1);
+
+    if (catCheck.length === 0) {
+      const firstCat = await db.select({ id: categories.id }).from(categories).limit(1);
+      if (firstCat.length > 0) {
+        validCategoryId = firstCat[0].id;
+      }
+    }
+
     // Fetch existing positions to compute next position scalar value
     const posResult = await db
       .select({ position: tasks.position })
@@ -37,7 +52,7 @@ export async function createTask(input: {
       .insert(tasks)
       .values({
         dayId: data.dayId,
-        categoryId: data.categoryId,
+        categoryId: validCategoryId,
         roleId: data.roleId || null,
         title: data.title.trim(),
         taskNumber: data.taskNumber || null,
@@ -51,7 +66,7 @@ export async function createTask(input: {
     return { success: true, task: newTask };
   } catch (err: any) {
     console.error("Error creating task:", err);
-    return { success: false, error: err?.message || "Failed to create task." };
+    return { success: false, error: "Failed to add topic. Please refresh the page and try again." };
   }
 }
 

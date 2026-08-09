@@ -22,15 +22,29 @@ export async function createTask(input: {
 
     const data = validation.data;
 
-    const [newTask] = await db.insert(tasks).values({
-      dayId: data.dayId,
-      categoryId: data.categoryId,
-      roleId: data.roleId || null,
-      title: data.title.trim(),
-      taskNumber: data.taskNumber || null,
-      completed: false,
-      position: sql`(SELECT COALESCE(MAX(position), 0) + 1 FROM tasks WHERE day_id = ${data.dayId})`,
-    }).returning();
+    // Fetch existing positions to compute next position scalar value
+    const posResult = await db
+      .select({ position: tasks.position })
+      .from(tasks)
+      .where(eq(tasks.dayId, data.dayId));
+
+    const maxPos = posResult.reduce(
+      (max: number, t: { position: number }) => Math.max(max, t.position),
+      0
+    );
+
+    const [newTask] = await db
+      .insert(tasks)
+      .values({
+        dayId: data.dayId,
+        categoryId: data.categoryId,
+        roleId: data.roleId || null,
+        title: data.title.trim(),
+        taskNumber: data.taskNumber || null,
+        completed: false,
+        position: maxPos + 1,
+      })
+      .returning();
 
     revalidatePath("/", "layout");
 

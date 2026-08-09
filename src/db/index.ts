@@ -1,6 +1,8 @@
 import { drizzle as drizzlePglite } from "drizzle-orm/pglite";
+import { drizzle as drizzleNeon } from "drizzle-orm/neon-http";
 import { drizzle as drizzlePg } from "drizzle-orm/node-postgres";
 import { PGlite } from "@electric-sql/pglite";
+import { neon } from "@neondatabase/serverless";
 import { Pool } from "pg";
 import { sql, eq } from "drizzle-orm";
 import path from "path";
@@ -22,17 +24,25 @@ function createDbInstance() {
   }
 
   if (dbUrl && (dbUrl.startsWith("postgres://") || dbUrl.startsWith("postgresql://"))) {
-    const pool = new Pool({
-      connectionString: dbUrl,
-      max: isServerless ? 1 : 10,
-      idleTimeoutMillis: 30000,
-      connectionTimeoutMillis: 10000,
-      ssl: dbUrl.includes("localhost") || dbUrl.includes("127.0.0.1") ? false : { rejectUnauthorized: false },
-    });
-    globalForDb.pgPool = pool;
-    const dbInstance = drizzlePg(pool, { schema });
-    if (process.env.NODE_ENV !== "production") globalForDb.db = dbInstance;
-    return dbInstance;
+    // For Neon Postgres or serverless environments, neon-http adapter is fast and socket-safe
+    if (dbUrl.includes("neon.tech") || isServerless) {
+      const sqlClient = neon(dbUrl);
+      const dbInstance = drizzleNeon(sqlClient, { schema });
+      if (process.env.NODE_ENV !== "production") globalForDb.db = dbInstance;
+      return dbInstance;
+    } else {
+      const pool = new Pool({
+        connectionString: dbUrl,
+        max: isServerless ? 1 : 10,
+        idleTimeoutMillis: 30000,
+        connectionTimeoutMillis: 10000,
+        ssl: dbUrl.includes("localhost") || dbUrl.includes("127.0.0.1") ? false : { rejectUnauthorized: false },
+      });
+      globalForDb.pgPool = pool;
+      const dbInstance = drizzlePg(pool, { schema });
+      if (process.env.NODE_ENV !== "production") globalForDb.db = dbInstance;
+      return dbInstance;
+    }
   } else {
     // In Vercel serverless environment, current working directory is read-only.
     // Use os.tmpdir() when running on Vercel/serverless, or ./.pgdata locally.
@@ -110,6 +120,7 @@ export async function ensureDbTables() {
           await autoSeed();
         }
       } catch (err) {
+        initPromise = null;
         console.error("Database table initialization notice:", err);
       }
     })();

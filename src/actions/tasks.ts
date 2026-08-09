@@ -13,47 +13,74 @@ export async function createTask(input: {
   title: string;
   taskNumber?: number | null;
 }) {
-  await ensureDbTables();
-  const validation = createTaskSchema.safeParse(input);
-  if (!validation.success) {
-    return { success: false, error: validation.error.issues[0].message };
+  try {
+    await ensureDbTables();
+    const validation = createTaskSchema.safeParse(input);
+    if (!validation.success) {
+      return { success: false, error: validation.error.issues[0].message };
+    }
+
+    const data = validation.data;
+
+    // Verify target day exists
+    const dayExists = await db.select().from(days).where(eq(days.id, data.dayId)).limit(1);
+    if (dayExists.length === 0) {
+      return { success: false, error: `Day record #${data.dayId} not found.` };
+    }
+
+    // Verify category exists or fallback
+    const catExists = await db.select().from(categories).where(eq(categories.id, data.categoryId)).limit(1);
+    if (catExists.length === 0) {
+      const firstCat = await db.select().from(categories).limit(1);
+      if (firstCat.length > 0) {
+        data.categoryId = firstCat[0].id;
+      } else {
+        return { success: false, error: "No category found. Please create a category first." };
+      }
+    }
+
+    const existingTasks = await db.select({ position: tasks.position }).from(tasks).where(eq(tasks.dayId, data.dayId));
+    const maxPos = existingTasks.reduce((max: number, t: { position: number }) => Math.max(max, t.position), 0);
+
+    const [newTask] = await db.insert(tasks).values({
+      dayId: data.dayId,
+      categoryId: data.categoryId,
+      roleId: data.roleId || null,
+      title: data.title.trim(),
+      taskNumber: data.taskNumber || null,
+      completed: false,
+      position: maxPos + 1,
+    }).returning();
+
+    revalidatePath("/");
+    revalidatePath("/all-days");
+    revalidatePath("/today");
+    revalidatePath("/role-wise");
+    revalidatePath("/analytics");
+
+    return { success: true, task: newTask };
+  } catch (err: any) {
+    console.error("Error creating task:", err);
+    return { success: false, error: err?.message || "Failed to create task." };
   }
-
-  const data = validation.data;
-
-  const existingTasks = await db.select({ position: tasks.position }).from(tasks).where(eq(tasks.dayId, data.dayId));
-  const maxPos = existingTasks.reduce((max: number, t: { position: number }) => Math.max(max, t.position), 0);
-
-  const [newTask] = await db.insert(tasks).values({
-    dayId: data.dayId,
-    categoryId: data.categoryId,
-    roleId: data.roleId || null,
-    title: data.title.trim(),
-    taskNumber: data.taskNumber || null,
-    completed: false,
-    position: maxPos + 1,
-  }).returning();
-
-  revalidatePath("/");
-  revalidatePath("/all-days");
-  revalidatePath("/today");
-  revalidatePath("/role-wise");
-  revalidatePath("/analytics");
-
-  return { success: true, task: newTask };
 }
 
 export async function toggleTask(id: number, completed: boolean) {
-  await ensureDbTables();
-  await db.update(tasks).set({ completed, updatedAt: new Date() }).where(eq(tasks.id, id));
+  try {
+    await ensureDbTables();
+    await db.update(tasks).set({ completed, updatedAt: new Date() }).where(eq(tasks.id, id));
 
-  revalidatePath("/");
-  revalidatePath("/all-days");
-  revalidatePath("/today");
-  revalidatePath("/role-wise");
-  revalidatePath("/analytics");
+    revalidatePath("/");
+    revalidatePath("/all-days");
+    revalidatePath("/today");
+    revalidatePath("/role-wise");
+    revalidatePath("/analytics");
 
-  return { success: true };
+    return { success: true };
+  } catch (err: any) {
+    console.error("Error toggling task:", err);
+    return { success: false, error: err?.message || "Failed to toggle task status." };
+  }
 }
 
 export async function updateTask(input: {
@@ -64,39 +91,49 @@ export async function updateTask(input: {
   taskNumber?: number | null;
   completed?: boolean;
 }) {
-  await ensureDbTables();
-  const validation = updateTaskSchema.safeParse(input);
-  if (!validation.success) {
-    return { success: false, error: validation.error.issues[0].message };
+  try {
+    await ensureDbTables();
+    const validation = updateTaskSchema.safeParse(input);
+    if (!validation.success) {
+      return { success: false, error: validation.error.issues[0].message };
+    }
+
+    const { id, ...updates } = validation.data;
+
+    await db.update(tasks).set({
+      ...updates,
+      updatedAt: new Date(),
+    }).where(eq(tasks.id, id));
+
+    revalidatePath("/");
+    revalidatePath("/all-days");
+    revalidatePath("/today");
+    revalidatePath("/role-wise");
+    revalidatePath("/analytics");
+
+    return { success: true };
+  } catch (err: any) {
+    console.error("Error updating task:", err);
+    return { success: false, error: err?.message || "Failed to update task." };
   }
-
-  const { id, ...updates } = validation.data;
-
-  await db.update(tasks).set({
-    ...updates,
-    updatedAt: new Date(),
-  }).where(eq(tasks.id, id));
-
-  revalidatePath("/");
-  revalidatePath("/all-days");
-  revalidatePath("/today");
-  revalidatePath("/role-wise");
-  revalidatePath("/analytics");
-
-  return { success: true };
 }
 
 export async function deleteTask(id: number) {
-  await ensureDbTables();
-  await db.delete(tasks).where(eq(tasks.id, id));
+  try {
+    await ensureDbTables();
+    await db.delete(tasks).where(eq(tasks.id, id));
 
-  revalidatePath("/");
-  revalidatePath("/all-days");
-  revalidatePath("/today");
-  revalidatePath("/role-wise");
-  revalidatePath("/analytics");
+    revalidatePath("/");
+    revalidatePath("/all-days");
+    revalidatePath("/today");
+    revalidatePath("/role-wise");
+    revalidatePath("/analytics");
 
-  return { success: true };
+    return { success: true };
+  } catch (err: any) {
+    console.error("Error deleting task:", err);
+    return { success: false, error: err?.message || "Failed to delete task." };
+  }
 }
 
 export async function searchTasks(query: string) {

@@ -4,9 +4,11 @@ import { PGlite } from "@electric-sql/pglite";
 import { Pool } from "pg";
 import { sql, eq } from "drizzle-orm";
 import path from "path";
+import os from "os";
 import * as schema from "./schema";
 
 const dbUrl = process.env.DATABASE_URL;
+const isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
 
 const globalForDb = globalThis as unknown as {
   db: any;
@@ -22,16 +24,19 @@ function createDbInstance() {
   if (dbUrl && (dbUrl.startsWith("postgres://") || dbUrl.startsWith("postgresql://"))) {
     const pool = new Pool({
       connectionString: dbUrl,
-      max: 10,
+      max: isServerless ? 1 : 10,
       idleTimeoutMillis: 30000,
-      connectionTimeoutMillis: 5000,
+      connectionTimeoutMillis: 10000,
+      ssl: dbUrl.includes("localhost") || dbUrl.includes("127.0.0.1") ? false : { rejectUnauthorized: false },
     });
     globalForDb.pgPool = pool;
     const dbInstance = drizzlePg(pool, { schema });
     if (process.env.NODE_ENV !== "production") globalForDb.db = dbInstance;
     return dbInstance;
   } else {
-    const pglitePath = dbUrl || path.resolve(process.cwd(), "./.pgdata");
+    // In Vercel serverless environment, current working directory is read-only.
+    // Use os.tmpdir() when running on Vercel/serverless, or ./.pgdata locally.
+    const pglitePath = dbUrl || (isServerless ? path.join(os.tmpdir(), ".pgdata") : path.resolve(process.cwd(), "./.pgdata"));
     const client = globalForDb.pgliteClient || new PGlite(pglitePath);
     globalForDb.pgliteClient = client;
     const dbInstance = drizzlePglite({ client, schema });

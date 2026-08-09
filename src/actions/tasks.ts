@@ -71,7 +71,7 @@ export async function createTask(input: {
     return { success: true, task: newTask };
   } catch (err: any) {
     console.error("Error creating task:", err);
-    return { success: false, error: "Failed to add topic. Please refresh the page and try again." };
+    return { success: false, error: err?.message || err?.toString() || "Failed to add topic." };
   }
 }
 

@@ -26,7 +26,15 @@ function createDbInstance() {
   if (dbUrl && (dbUrl.startsWith("postgres://") || dbUrl.startsWith("postgresql://"))) {
     // For Neon Postgres or serverless environments, neon-http adapter is fast and socket-safe
     if (dbUrl.includes("neon.tech") || isServerless) {
-      const sqlClient = neon(dbUrl);
+      let cleanUrl = dbUrl;
+      try {
+        const u = new URL(dbUrl);
+        u.searchParams.delete("channel_binding");
+        u.hostname = u.hostname.replace("-pooler", "");
+        cleanUrl = u.toString();
+      } catch (e) {}
+
+      const sqlClient = neon(cleanUrl);
       const dbInstance = drizzleNeon(sqlClient, { schema });
       if (process.env.NODE_ENV !== "production") globalForDb.db = dbInstance;
       return dbInstance;
